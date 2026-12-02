@@ -352,11 +352,21 @@
     <div id="wKg" class="hidden" style="margin-top:8px">
       <label for="fKg" style="margin-top:0">Kilograms</label><input id="fKg" type="number" inputmode="decimal" min="30" max="250" placeholder="80">
     </div>
+    <label>Height <span class="muted" style="font-weight:400">(optional)</span></label>
+    <div class="grid2" id="hFt">
+      <div><label for="fFt" style="margin-top:0">Feet</label><input id="fFt" type="number" inputmode="numeric" min="4" max="7" placeholder="5"></div>
+      <div><label for="fIn" style="margin-top:0">Inches</label><input id="fIn" type="number" inputmode="numeric" min="0" max="11" placeholder="9"></div>
+    </div>
+    <div id="hCm" class="hidden">
+      <label for="fCm" style="margin-top:0">Centimetres</label><input id="fCm" type="number" inputmode="numeric" min="120" max="220" placeholder="175">
+    </div>
+    <label for="fAge">Age <span class="muted" style="font-weight:400">(optional)</span></label>
+    <input id="fAge" type="number" inputmode="numeric" min="18" max="100" placeholder="40">
     <button class="primary" id="saveBody" style="margin-top:12px;width:100%">Save</button>
   </div>
 
   <div class="card">
-    <p class="lvl-warn">⚠️ <b>A rough guide only – never use it to decide whether you're fit to drive.</b> It assumes you start each drink when you log it and finish it in about 30 minutes for a pint (a bit less for cans and bottles), 20–40 minutes for a glass of wine, an hour for a half bottle and two hours for a bottle – or sooner, if you log your next drink first. It then uses a standard formula (Widmark) with average absorption and an average body clearing about 15mg/100ml an hour – roughly a unit an hour. Food, health, medication, tiredness and plain individual differences can change the real figure a lot, and you can be impaired well under the limit, or still over it the next morning.</p>
+    <p class="lvl-warn">⚠️ <b>A rough guide only – never use it to decide whether you're fit to drive.</b> It assumes you start each drink when you log it and finish it in about 30 minutes for a pint (a bit less for cans and bottles), 20–40 minutes for a glass of wine, an hour for a half bottle and two hours for a bottle – or sooner, if you log your next drink first. It then uses a standard method (Widmark's, with your body water worked out from your sex, weight, height and age using the Watson formula), average absorption, and an average body clearing about 15mg/100ml an hour – roughly a unit an hour. Food, health, medication, tiredness and plain individual differences can change the real figure a lot, and you can be impaired well under the limit, or still over it the next morning.</p>
   </div>
 </section>
 
@@ -837,11 +847,19 @@
 
   function renderAll() { $('fTarget').value = target(); renderSelect(); renderToday(); renderWeek(); renderDrinks(); renderLevel(); renderBody(); }
 
-  // ---- blood alcohol estimate: Widmark formula with gradual absorption ----
+  // ---- blood alcohol estimate: Widmark's method, body water from Watson, gradual absorption ----
   // Each logged drink is drunk evenly from when it's logged, over a time that depends on its size (see drinkMins),
   // but logging the next drink means the last one's finished. Alcohol is absorbed from the stomach at a
   // first-order rate and cleared from the blood at a steady rate. All figures are mg alcohol per 100ml blood.
-  const BAC = { r: { m: 0.68, f: 0.55 }, ka: 3, beta: 15 }; // ka per hour; beta mg/100ml per hour
+  // Alcohol spreads through the body's water, and blood is about 80% water, so each gram of alcohol raises the
+  // blood level by 0.8 g/L ÷ total body water (litres) = 80 ÷ TBW mg/100ml. TBW comes from Watson et al. (1980),
+  // which allows for build (height vs weight) and age, rather than Widmark's fixed 0.68 / 0.55 factors.
+  const BAC = { ka: 3, beta: 15, gPerUnit: 7.89 }; // ka per hour; beta mg/100ml per hour; 1 UK unit = 10ml = 7.89g
+  const DEFAULT_BODY = { kg: 80, cm: { m: 175, f: 162 }, age: 40 };
+  const bodyWater = b => b.sex === 'f'
+    ? -2.097 + 0.1069 * b.cm + 0.2466 * b.kg
+    : 2.447 - 0.09516 * b.age + 0.1074 * b.cm + 0.3362 * b.kg;
+  const mgPerGram = b => 80 / bodyWater(b);
   // Beer & cider: a pint (or large can) takes 30 min, smaller ones pro rata (440ml can ≈ 23 min, 330ml ≈ 17), at least 15.
   // Wine & anything stronger: 125ml glass 20 min, 175ml 28, 250ml 40, half bottle 1 hour, bottle 2 hours (max 3).
   const drinkMins = e => e.abv < 8
@@ -855,15 +873,16 @@
   };
   const limits = () => LIMITS[state.limits] || LIMITS.uk;
   const bodyOf = () => {
-    const b = state.body || {};
-    return { kg: b.kg >= 30 ? b.kg : 80, sex: b.sex === 'f' ? 'f' : 'm', set: b.kg >= 30, unit: b.unit === 'kg' ? 'kg' : 'st' };
+    const b = state.body || {}, sex = b.sex === 'f' ? 'f' : 'm';
+    return { kg: b.kg >= 30 ? b.kg : DEFAULT_BODY.kg, sex, set: b.kg >= 30, unit: b.unit === 'kg' ? 'kg' : 'st',
+      cm: b.cm >= 120 ? b.cm : DEFAULT_BODY.cm[sex], cmSet: b.cm >= 120,
+      age: b.age >= 18 ? b.age : DEFAULT_BODY.age, ageSet: b.age >= 18 };
   };
   // ignore back-dated entries (their timestamp is when they were typed in, not when they were drunk)
   const loggedLive = e => { const d = new Date(e.ts); if (d.getHours() < DAY_ROLLOVER_HOUR) d.setDate(d.getDate() - 1); return keyOf(d) === e.day; };
 
   function bacCurve(now) {
-    const { kg, sex } = bodyOf();
-    const vol = BAC.r[sex] * kg;                    // grams / vol × 100 = mg per 100ml
+    const perG = mgPerGram(bodyOf());               // mg/100ml for each gram in the blood
     const raw = state.log
       .filter(e => e.units > 0 && e.ts > now - 864e5 && e.ts <= now + 6e4 && loggedLive(e))
       .sort((a, b) => a.ts - b.ts);
@@ -877,22 +896,22 @@
         if (d.start >= start) { d.start = start - 60e3; d.end = start; }
         else if (d.end > start) d.end = Math.max(start, d.start + 60e3);
       });
-      drinks.push({ ts: e.ts, start, end: start + dur, g: e.units * 8 });   // 1 UK unit = 8g alcohol
+      drinks.push({ ts: e.ts, start, end: start + dur, g: e.units * BAC.gPerUnit });
     }
     const step = 60e3;
     const absorb = 1 - Math.exp(-BAC.ka / 60);       // share of the stomach absorbed each minute
-    const clear = BAC.beta / 100 * vol / 60;         // grams cleared per minute
+    const clear = BAC.beta / 60 / perG;              // grams cleared per minute
     const lastIn = Math.max(...drinks.map(d => d.end));
     let gut = 0, blood = 0, t = Math.min(...drinks.map(d => d.start));
-    const pts = [];
+    const pts = [{ t, mg: 0 }];                      // pts[i] is the level at the END of minute i (pts[0] = start)
     for (let i = 0; i < 60 * 60; i++) {              // at most 60 hours
       for (const d of drinks) {                      // the share of each drink swallowed this minute
         const ov = Math.min(t + step, d.end) - Math.max(t, d.start);
         if (ov > 0) gut += d.g * ov / (d.end - d.start);
       }
       const a = gut * absorb; gut -= a; blood = Math.max(0, blood + a - clear);
-      pts.push({ t, mg: blood / vol * 100 });
       t += step;
+      pts.push({ t, mg: blood * perG });
       if (t > lastIn && blood <= 0 && gut < 0.05) break;
     }
     return pts;
@@ -923,9 +942,10 @@
     $('legHi').textContent = LM.hiLeg; $('legLo').textContent = LM.loLeg;
     const now = Date.now();
     const pts = bacCurve(now);
-    const nowIdx = pts ? Math.min(pts.length - 1, Math.max(0, Math.round((now - pts[0].t) / 60e3))) : -1;
+    const nowF = pts ? Math.min(pts.length - 1, Math.max(0, (now - pts[0].t) / 60e3)) : -1;
+    const nowIdx = Math.floor(nowF);
     const ended = !pts || now >= pts[pts.length - 1].t;
-    const nowMg = pts && !ended ? pts[nowIdx].mg : 0;
+    const nowMg = pts && !ended ? pts[nowIdx].mg + (pts[nowIdx + 1].mg - pts[nowIdx].mg) * (nowF - nowIdx) : 0;
 
     if (!pts || ended || nowMg < 0.5) {
       $('lvlBody').classList.add('hidden');
@@ -945,8 +965,20 @@
     let pk = sess[0];
     sess.forEach(p => { if (p.mg > pk.mg) pk = p; });
     const end = sess[sess.length - 1];
-    const below = lim => { if (pk.mg < lim) return null; const p = sess.find(p => p.t > pk.t && p.mg < lim); return p ? p.t : end.t; };
+    // when you're finally under a limit: just after the LAST time the curve is at or over it (not the first dip
+    // after the peak, which is wrong if a later drink takes you back over), interpolated between minutes
+    const below = lim => {
+      if (pk.mg < lim) return null;
+      let i = sess.length - 1;
+      while (i > 0 && sess[i].mg < lim) i--;
+      const a = sess[i], b = sess[i + 1];
+      return b ? a.t + (b.t - a.t) * (a.mg - lim) / (a.mg - b.mg) : end.t;
+    };
     const bHi = below(LM.hi), bLo = below(LM.lo);
+    // when it starts to fall for good: after the last minute the level is still rising
+    let fi = sess.length - 1;
+    while (fi > 0 && sess[fi - 1].mg >= sess[fi].mg) fi--;
+    const fallT = sess[fi].t;
 
     // headline
     const [desc, col, solid] = lvlDesc(nowMg, LM);
@@ -959,7 +991,7 @@
     const when = t => past(t) ? fmtTime(t) : `${fmtTime(t)}<small>${inHours(t - now)}</small>`;
     const rows = [
       [past(pk.t) ? 'Peaked' : 'Peak expected', `${Math.round(pk.mg)} mg<small>at ${esc(fmtTime(pk.t))}</small>`],
-      [past(pk.t) ? 'Falling since' : 'Starts to fall', when(pk.t)],
+      [past(fallT) ? 'Falling since' : 'Starts to fall', when(fallT)],
       [LM.hiRow, bHi === null ? 'Never over' : (past(bHi) ? 'Since ' : '') + when(bHi)],
       [LM.loRow, bLo === null ? 'Never over' : (past(bLo) ? 'Since ' : '') + when(bLo)],
       ['Back to zero', when(end.t)],
@@ -1007,13 +1039,26 @@
     $('segWUnit').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.v === unit));
     $('wSt').classList.toggle('hidden', unit !== 'st');
     $('wKg').classList.toggle('hidden', unit !== 'kg');
-    if (b.set && document.activeElement?.tagName !== 'INPUT') {
-      const lb = Math.round(b.kg / 0.45359237);
-      $('fSt').value = Math.floor(lb / 14); $('fLb').value = lb % 14; $('fKg').value = Math.round(b.kg * 10) / 10;
+    $('hFt').classList.toggle('hidden', unit !== 'st');
+    $('hCm').classList.toggle('hidden', unit !== 'kg');
+    if (document.activeElement?.tagName !== 'INPUT') {
+      if (b.set) {
+        const lb = Math.round(b.kg / 0.45359237);
+        $('fSt').value = Math.floor(lb / 14); $('fLb').value = lb % 14; $('fKg').value = Math.round(b.kg * 10) / 10;
+      }
+      const inch = Math.round(b.cm / 2.54);
+      $('fFt').value = b.cmSet ? Math.floor(inch / 12) : ''; $('fIn').value = b.cmSet ? inch % 12 : '';
+      $('fCm').value = b.cmSet ? Math.round(b.cm) : '';
+      $('fAge').value = b.ageSet ? b.age : '';
     }
+    const lb = Math.round(b.kg / 0.45359237), inch = Math.round(b.cm / 2.54);
+    const ht = `${Math.round(b.cm)} cm (${Math.floor(inch / 12)}′${inch % 12}″)`;
+    const guessed = [!b.cmSet && 'height', !b.ageSet && b.sex === 'm' && 'age'].filter(Boolean);
     $('bodyNote').textContent = b.set
-      ? `Using ${b.sex === 'f' ? 'female' : 'male'}, ${Math.round(b.kg)} kg (${Math.floor(Math.round(b.kg / 0.45359237) / 14)} st ${Math.round(b.kg / 0.45359237) % 14} lb).`
-      : 'Not set yet – the estimate is assuming an 80 kg (12 st 8 lb) man. Add yours for a better guess.';
+      ? `Using ${b.sex === 'f' ? 'female' : 'male'}, ${Math.round(b.kg)} kg (${Math.floor(lb / 14)} st ${lb % 14} lb), ${ht}` +
+        (b.sex === 'm' ? `, age ${b.age}` : '') + '.' +
+        (guessed.length ? ` Average ${guessed.join(' and ')} assumed – add yours for a closer estimate.` : '')
+      : 'Not set yet – the estimate is assuming an average man (80 kg / 12 st 8 lb, 175 cm / 5′9″, age 40). Add yours for a better guess.';
   }
   let bodySex = null, bodyUnit = null;
   $('segLimits').onclick = e => { const b = e.target.closest('[data-v]'); if (b) { state.limits = b.dataset.v; save(); renderLevel(); } };
@@ -1024,7 +1069,15 @@
     const kg = unit === 'kg' ? parseFloat($('fKg').value)
       : ((parseFloat($('fSt').value) || 0) * 14 + (parseFloat($('fLb').value) || 0)) * 0.45359237;
     if (!(kg >= 30 && kg <= 250)) { alert('Please enter a weight between 30 and 250 kg (about 5 to 39 stone).'); return; }
+    const hRaw = unit === 'kg' ? $('fCm').value : $('fFt').value + $('fIn').value;
+    const cm = unit === 'kg' ? parseFloat($('fCm').value)
+      : ((parseFloat($('fFt').value) || 0) * 12 + (parseFloat($('fIn').value) || 0)) * 2.54;
+    if (hRaw.trim() && !(cm >= 120 && cm <= 220)) { alert('Please enter a height between 120 and 220 cm (about 4′0″ to 7′2″), or leave it blank.'); return; }
+    const age = parseInt($('fAge').value, 10);
+    if ($('fAge').value.trim() && !(age >= 18 && age <= 100)) { alert('Please enter an age between 18 and 100, or leave it blank.'); return; }
     state.body = { kg: Math.round(kg * 10) / 10, sex: bodySex || bodyOf().sex, unit };
+    if (hRaw.trim()) state.body.cm = Math.round(cm);
+    if ($('fAge').value.trim()) state.body.age = age;
     bodySex = bodyUnit = null;
     save(); renderBody(); renderLevel(); toast('Saved');
   };
