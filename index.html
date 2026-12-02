@@ -155,6 +155,11 @@
   .lvl-table td small { display: block; font-weight: 500; color: var(--muted); font-size: 11.5px; }
   .lvl-empty { text-align: center; padding: 18px 8px 8px; }
   .lvl-empty b { display: block; font-size: 40px; line-height: 1; margin-bottom: 8px; }
+  .sess-list li { cursor: pointer; }
+  .sess-list li.on .t div:first-child { color: var(--accent-deep); }
+  .sess-list .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+  .sess-list .chev { color: var(--muted); font-size: 20px; line-height: 1; }
+  button:disabled { opacity: .35; }
   .lvl-warn { font-size: 12.5px; color: var(--muted); margin: 0; line-height: 1.5; }
 
   /* ---- settings ---- */
@@ -313,14 +318,23 @@
 <section id="tab-level" class="hidden">
   <div class="card">
     <h2>Blood alcohol · rough guide</h2>
-    <div class="seg" id="segLimits" style="margin-bottom:12px">
+    <div class="week-nav">
+      <button class="small" id="lvlPrev" aria-label="Earlier session">‹ Earlier</button>
+      <b id="lvlTitle">Now</b>
+      <button class="small" id="lvlNext" aria-label="Later session">Later ›</button>
+    </div>
+    <div class="seg" id="segLimits" style="margin-bottom:8px">
       <button data-v="uk">🇬🇧 UK limits</button>
       <button data-v="es">🇪🇸 Spain limits</button>
+    </div>
+    <div class="seg" id="segFood" style="margin-bottom:12px">
+      <button data-v="off">Empty stomach</button>
+      <button data-v="on">🍽️ With food</button>
     </div>
     <div id="lvlEmpty" class="lvl-empty hidden"></div>
     <div id="lvlBody">
       <div class="lvl-now">
-        <div><small>Right now (approx.)</small><b id="lvlNow">0</b><span>mg per 100ml of blood</span></div>
+        <div><small id="lvlNowLbl">Right now (approx.)</small><b id="lvlNow">0</b><span id="lvlNowSub">mg per 100ml of blood</span></div>
         <div class="lvl-tag" id="lvlTag"></div>
       </div>
       <svg id="lvlChart" class="lvl-chart" viewBox="0 0 340 190" role="img" aria-label="Estimated blood alcohol level over time"></svg>
@@ -330,6 +344,12 @@
       </div>
       <table class="lvl-table"><tbody id="lvlTable"></tbody></table>
     </div>
+  </div>
+
+  <div class="card hidden" id="sessCard">
+    <h2>Past sessions</h2>
+    <ul class="list sess-list" id="sessList"></ul>
+    <button class="small hidden" id="sessMore" style="margin-top:8px;width:100%"></button>
   </div>
 
   <div class="card">
@@ -366,7 +386,7 @@
   </div>
 
   <div class="card">
-    <p class="lvl-warn">⚠️ <b>A rough guide only – never use it to decide whether you're fit to drive.</b> It assumes you start each drink when you log it and finish it in about 30 minutes for a pint (a bit less for cans and bottles), 20–40 minutes for a glass of wine, an hour for a half bottle and two hours for a bottle – or sooner, if you log your next drink first. It then uses a standard method (Widmark's, with your body water worked out from your sex, weight, height and age using the Watson formula), average absorption, and an average body clearing about 15mg/100ml an hour – roughly a unit an hour. Food, health, medication, tiredness and plain individual differences can change the real figure a lot, and you can be impaired well under the limit, or still over it the next morning.</p>
+    <p class="lvl-warn">⚠️ <b>A rough guide only – never use it to decide whether you're fit to drive.</b> It assumes you start each drink when you log it and finish it in about 30 minutes for a pint (a bit less for cans and bottles), 20–40 minutes for a glass of wine, an hour for a half bottle and two hours for a bottle – or sooner, if you log your next drink first. It then uses a standard method (Widmark's, with your body water worked out from your sex, weight, height and age using the Watson formula), average absorption, and an average body clearing about 15mg/100ml an hour – roughly a unit an hour. “With food” assumes a proper meal before or while drinking: alcohol is then absorbed more slowly and some is broken down before it reaches the blood, so the peak is lower and later. Past sessions are redrawn from the drinks you logged, with the details and food setting saved for that night. Food, health, medication, tiredness and plain individual differences can change the real figure a lot, and you can be impaired well under the limit, or still over it the next morning.</p>
   </div>
 </section>
 
@@ -881,12 +901,23 @@
   // ignore back-dated entries (their timestamp is when they were typed in, not when they were drunk)
   const loggedLive = e => { const d = new Date(e.ts); if (d.getHours() < DAY_ROLLOVER_HOUR) d.setDate(d.getDate() - 1); return keyOf(d) === e.day; };
 
-  function bacCurve(now) {
-    const perG = mgPerGram(bodyOf());               // mg/100ml for each gram in the blood
-    const raw = state.log
-      .filter(e => e.units > 0 && e.ts > now - 864e5 && e.ts <= now + 6e4 && loggedLive(e))
-      .sort((a, b) => a.ts - b.ts);
+  // ---- sessions: one per drinking day. The drinks (with their times) are already in the log, so a past
+  // session's graph is redrawn exactly from them, using the body details and food setting saved for that day.
+  // Food slows absorption, and some alcohol is broken down in the stomach and liver before it reaches the blood:
+  // with a meal the peak is typically a quarter to a third lower and comes later.
+  const FOOD = { off: { ka: BAC.ka, f: 1 }, on: { ka: 2, f: 0.85 } };   // ka per hour; f = share reaching the blood
+  const sessOf = day => (state.sessions || {})[day] || {};
+  const setSess = (day, patch) => { state.sessions = state.sessions || {}; state.sessions[day] = { ...sessOf(day), ...patch }; };
+  const bodySnap = () => { const b = bodyOf(); return { kg: b.kg, sex: b.sex, cm: b.cm, age: b.age }; };
+  const bodyForDay = day => sessOf(day).body || bodySnap();
+  const liveEntries = () => state.log.filter(e => e.units > 0 && loggedLive(e));
+
+  // the curve for a set of live-logged drinks; day = whose saved body details to use
+  function bacCurve(raw, day) {
+    raw = raw.slice().sort((a, b) => a.ts - b.ts);
     if (!raw.length) return null;
+    const perG = mgPerGram(bodyForDay(day));         // mg/100ml for each gram in the blood
+    const step = 60e3;
     const drinks = [];
     for (const e of raw) {
       const prev = drinks[drinks.length - 1], dur = drinkMins(e) * 60e3;
@@ -896,25 +927,73 @@
         if (d.start >= start) { d.start = start - 60e3; d.end = start; }
         else if (d.end > start) d.end = Math.max(start, d.start + 60e3);
       });
-      drinks.push({ ts: e.ts, start, end: start + dur, g: e.units * BAC.gPerUnit });
+      const fd = FOOD[sessOf(e.day).food ? 'on' : 'off'];
+      drinks.push({ ts: e.ts, start, end: start + dur, g: e.units * BAC.gPerUnit * fd.f,
+        absorb: 1 - Math.exp(-fd.ka / 60), gut: 0 });       // absorb = share of this drink's stomach content per minute
     }
-    const step = 60e3;
-    const absorb = 1 - Math.exp(-BAC.ka / 60);       // share of the stomach absorbed each minute
     const clear = BAC.beta / 60 / perG;              // grams cleared per minute
     const lastIn = Math.max(...drinks.map(d => d.end));
-    let gut = 0, blood = 0, t = Math.min(...drinks.map(d => d.start));
+    let blood = 0, t = Math.min(...drinks.map(d => d.start));
     const pts = [{ t, mg: 0 }];                      // pts[i] is the level at the END of minute i (pts[0] = start)
     for (let i = 0; i < 60 * 60; i++) {              // at most 60 hours
-      for (const d of drinks) {                      // the share of each drink swallowed this minute
-        const ov = Math.min(t + step, d.end) - Math.max(t, d.start);
-        if (ov > 0) gut += d.g * ov / (d.end - d.start);
+      let inflow = 0, gut = 0;
+      for (const d of drinks) {
+        const ov = Math.min(t + step, d.end) - Math.max(t, d.start);   // the share swallowed this minute
+        if (ov > 0) d.gut += d.g * ov / (d.end - d.start);
+        const a = d.gut * d.absorb; d.gut -= a; inflow += a; gut += d.gut;
       }
-      const a = gut * absorb; gut -= a; blood = Math.max(0, blood + a - clear);
+      blood = Math.max(0, blood + inflow - clear);
       t += step;
       pts.push({ t, mg: blood * perG });
       if (t > lastIn && blood <= 0 && gut < 0.05) break;
     }
     return pts;
+  }
+  // live view: everything logged live in the last 24 hours (a session can run past the 5am day change)
+  function liveCurve(now) {
+    const raw = liveEntries().filter(e => e.ts > now - 864e5 && e.ts <= now + 6e4);
+    if (!raw.length) return null;
+    const day = raw.reduce((a, e) => e.ts > a.ts ? e : a).day;
+    return { pts: bacCurve(raw, day), day };
+  }
+  // days with drinks logged live, newest first
+  const sessionDays = () => [...new Set(liveEntries().map(e => e.day))].sort().reverse();
+  const dayCurve = day => bacCurve(liveEntries().filter(e => e.day === day), day);
+  // is this live curve still going?
+  const inProgress = (live, now) => !!(live && live.pts && now < live.pts[live.pts.length - 1].t);
+  // sessions you can step back through: all but the one still in progress (that's "Now")
+  const navDays = now => { const live = liveCurve(now), on = inProgress(live, now); return sessionDays().filter(d => !(on && d === live.day)); };
+
+  // peak, fall, limit crossings for a stretch of curve
+  function analyse(sess) {
+    let pk = sess[0];
+    sess.forEach(p => { if (p.mg > pk.mg) pk = p; });
+    const end = sess[sess.length - 1];
+    const cross = (a, b, lim) => a.t + (b.t - a.t) * (a.mg - lim) / (a.mg - b.mg);
+    // when you're finally under a limit: just after the LAST time the curve is at or over it (not the first dip
+    // after the peak, which is wrong if a later drink takes you back over), interpolated between minutes
+    const below = lim => {
+      if (pk.mg < lim) return null;
+      let i = sess.length - 1;
+      while (i > 0 && sess[i].mg < lim) i--;
+      return sess[i + 1] ? cross(sess[i], sess[i + 1], lim) : end.t;
+    };
+    // first time over, and total time over (there can be more than one stretch)
+    const over = lim => {
+      if (pk.mg < lim) return null;
+      let from = null, total = 0, on = null;
+      for (let i = 0; i < sess.length; i++) {
+        const p = sess[i], q = sess[i - 1];
+        if (p.mg >= lim && on === null) { on = q ? cross(q, p, lim) : p.t; if (from === null) from = on; }
+        if (p.mg < lim && on !== null) { total += cross(q, p, lim) - on; on = null; }
+      }
+      if (on !== null) total += end.t - on;
+      return { from, to: below(lim), total };
+    };
+    // when it starts to fall for good: after the last minute the level is still rising
+    let fi = sess.length - 1;
+    while (fi > 0 && sess[fi - 1].mg >= sess[fi].mg) fi--;
+    return { pk, end, below, over, fallT: sess[fi].t };
   }
 
   const fmtTime = t => {
@@ -925,7 +1004,14 @@
     if (d.toDateString() === tom.toDateString()) return hm + ' tomorrow';
     return d.toLocaleDateString('en-GB', { weekday: 'short' }) + ' ' + hm;
   };
-  const inHours = ms => { const m = Math.round(ms / 60e3); return m < 60 ? `in ${m} min` : `in ${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`; };
+  // times in a past session: plain clock time, or "next day" once past midnight
+  const fmtAt = (t, day) => {
+    const d = new Date(t), hm = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+    const diff = Math.round((parseKey(keyOf(d)) - parseKey(day)) / 864e5);
+    return diff <= 0 ? hm : diff === 1 ? hm + ' next day' : hm + ` +${diff} days`;
+  };
+  const fmtDur = ms => { const m = Math.round(ms / 60e3); return m < 60 ? `${m} min` : `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`; };
+  const inHours = ms => 'in ' + fmtDur(ms);
   const lvlDesc = (mg, L) =>
     mg < 1 ? ['Nothing in your system', 'var(--good)'] :
     mg < Math.min(20, L.lo) ? ['Barely touched the sides', 'var(--good)'] :
@@ -935,79 +1021,15 @@
     mg < 250 ? ['Very drunk', 'var(--bad)', 1] :
                ['Dangerously drunk', 'var(--bad)', 1];
 
-  function renderLevel() {
-    if (!$('tab-level')) return;
-    const LM = limits();
-    $('segLimits').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === (state.limits || 'uk')));
-    $('legHi').textContent = LM.hiLeg; $('legLo').textContent = LM.loLeg;
-    const now = Date.now();
-    const pts = bacCurve(now);
-    const nowF = pts ? Math.min(pts.length - 1, Math.max(0, (now - pts[0].t) / 60e3)) : -1;
-    const nowIdx = Math.floor(nowF);
-    const ended = !pts || now >= pts[pts.length - 1].t;
-    const nowMg = pts && !ended ? pts[nowIdx].mg + (pts[nowIdx + 1].mg - pts[nowIdx].mg) * (nowF - nowIdx) : 0;
-
-    if (!pts || ended || nowMg < 0.5) {
-      $('lvlBody').classList.add('hidden');
-      $('lvlEmpty').classList.remove('hidden');
-      $('lvlEmpty').innerHTML = `<b>🫖</b><div><strong>Nothing in your system</strong></div>
-        <p class="muted">${pts ? `By this estimate your last session cleared around ${esc(fmtTime(pts[pts.length - 1].t))}.` :
-          'Log a drink for today and this will show your estimated level, when it peaks and when it’s gone.'}</p>`;
-      return;
-    }
-    $('lvlEmpty').classList.add('hidden');
-    $('lvlBody').classList.remove('hidden');
-
-    // the current session: back from now to the last time the level was zero
-    let s0 = nowIdx;
-    while (s0 > 0 && pts[s0 - 1].mg > 0) s0--;
-    const sess = pts.slice(s0);
-    let pk = sess[0];
-    sess.forEach(p => { if (p.mg > pk.mg) pk = p; });
-    const end = sess[sess.length - 1];
-    // when you're finally under a limit: just after the LAST time the curve is at or over it (not the first dip
-    // after the peak, which is wrong if a later drink takes you back over), interpolated between minutes
-    const below = lim => {
-      if (pk.mg < lim) return null;
-      let i = sess.length - 1;
-      while (i > 0 && sess[i].mg < lim) i--;
-      const a = sess[i], b = sess[i + 1];
-      return b ? a.t + (b.t - a.t) * (a.mg - lim) / (a.mg - b.mg) : end.t;
-    };
-    const bHi = below(LM.hi), bLo = below(LM.lo);
-    // when it starts to fall for good: after the last minute the level is still rising
-    let fi = sess.length - 1;
-    while (fi > 0 && sess[fi - 1].mg >= sess[fi].mg) fi--;
-    const fallT = sess[fi].t;
-
-    // headline
-    const [desc, col, solid] = lvlDesc(nowMg, LM);
-    $('lvlNow').textContent = Math.round(nowMg);
-    const tag = $('lvlTag');
-    tag.textContent = desc; tag.style.setProperty('--lc', col); tag.classList.toggle('solid', !!solid);
-
-    // table
-    const past = t => t <= now;
-    const when = t => past(t) ? fmtTime(t) : `${fmtTime(t)}<small>${inHours(t - now)}</small>`;
-    const rows = [
-      [past(pk.t) ? 'Peaked' : 'Peak expected', `${Math.round(pk.mg)} mg<small>at ${esc(fmtTime(pk.t))}</small>`],
-      [past(fallT) ? 'Falling since' : 'Starts to fall', when(fallT)],
-      [LM.hiRow, bHi === null ? 'Never over' : (past(bHi) ? 'Since ' : '') + when(bHi)],
-      [LM.loRow, bLo === null ? 'Never over' : (past(bLo) ? 'Since ' : '') + when(bLo)],
-      ['Back to zero', when(end.t)],
-    ];
-    $('lvlTable').innerHTML = rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('');
-
-    // chart
+  function drawChart(sess, a, LM, now) {
+    const { pk, end } = a;
     const W = 340, H = 190, L = 30, R = 8, T = 10, B = 22;
-    const t0 = sess[0].t - 15 * 60e3, t1 = Math.max(end.t, now) + 15 * 60e3;
+    const t0 = sess[0].t - 15 * 60e3, t1 = Math.max(end.t, now || 0) + 15 * 60e3;
     const ymax = Math.max(100, Math.ceil(pk.mg * 1.15 / 25) * 25);
     const x = t => L + (t - t0) / (t1 - t0) * (W - L - R);
     const y = mg => T + (1 - mg / ymax) * (H - T - B);
     const thin = sess.filter((p, i) => i % 3 === 0 || i === sess.length - 1);
     const path = arr => arr.map((p, i) => `${i ? 'L' : 'M'}${x(p.t).toFixed(1)},${y(p.mg).toFixed(1)}`).join('');
-    const pastPts = thin.filter(p => p.t <= now).concat([{ t: now, mg: nowMg }]);
-    const futPts = [{ t: now, mg: nowMg }].concat(thin.filter(p => p.t > now));
     let g = `<defs><linearGradient id="lvlFill" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="var(--accent)" stop-opacity=".45"/><stop offset="1" stop-color="var(--accent)" stop-opacity=".04"/></linearGradient></defs>`;
     const yStep = ymax > 200 ? 50 : 25;
@@ -1022,12 +1044,144 @@
     g += `<line class="lim50" x1="${L}" x2="${W - R}" y1="${y(LM.lo)}" y2="${y(LM.lo)}"/>`;
     g += `<line class="lim80" x1="${L}" x2="${W - R}" y1="${y(LM.hi)}" y2="${y(LM.hi)}"/>`;
     g += `<path class="area" d="${path(thin)}L${x(end.t)},${y(0)}L${x(thin[0].t)},${y(0)}Z"/>`;
-    g += `<path class="line" d="${path(pastPts)}"/><path class="line future" d="${path(futPts)}"/>`;
-    g += `<circle class="peakdot" cx="${x(pk.t)}" cy="${y(pk.mg)}" r="4"/>`;
-    g += `<line class="nowline" x1="${x(now)}" x2="${x(now)}" y1="${T}" y2="${H - B}"/>`;
-    g += `<text x="${x(now)}" y="${T - 1}" text-anchor="middle" style="font-weight:700;fill:var(--text)">now</text>`;
-    g += `<circle class="nowdot" cx="${x(now)}" cy="${y(nowMg)}" r="5.5"/>`;
+    if (now) {
+      const nowMg = a.nowMg;
+      const pastPts = thin.filter(p => p.t <= now).concat([{ t: now, mg: nowMg }]);
+      const futPts = [{ t: now, mg: nowMg }].concat(thin.filter(p => p.t > now));
+      g += `<path class="line" d="${path(pastPts)}"/><path class="line future" d="${path(futPts)}"/>`;
+      g += `<circle class="peakdot" cx="${x(pk.t)}" cy="${y(pk.mg)}" r="4"/>`;
+      g += `<line class="nowline" x1="${x(now)}" x2="${x(now)}" y1="${T}" y2="${H - B}"/>`;
+      g += `<text x="${x(now)}" y="${T - 1}" text-anchor="middle" style="font-weight:700;fill:var(--text)">now</text>`;
+      g += `<circle class="nowdot" cx="${x(now)}" cy="${y(nowMg)}" r="5.5"/>`;
+    } else {
+      g += `<path class="line" d="${path(thin)}"/>`;
+      g += `<circle class="nowdot" cx="${x(pk.t)}" cy="${y(pk.mg)}" r="5"/>`;
+      g += `<text x="${x(pk.t)}" y="${Math.max(T + 8, y(pk.mg) - 10)}" text-anchor="middle" style="font-weight:700;fill:var(--text)">peak</text>`;
+    }
     $('lvlChart').innerHTML = g;
+  }
+
+  let lvlDay = null;           // null = now (live); otherwise a past session's drinking day
+  let lvlShowAll = false;
+  function renderLevel() {
+    if (!$('tab-level')) return;
+    const LM = limits();
+    $('segLimits').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === (state.limits || 'uk')));
+    $('legHi').textContent = LM.hiLeg; $('legLo').textContent = LM.loLeg;
+    const now = Date.now();
+    const live = liveCurve(now);
+    const days = sessionDays(), nav = navDays(now);
+    if (lvlDay && !nav.includes(lvlDay)) lvlDay = null;
+
+    // which session the food switch is for: the one on screen (or tonight's)
+    const foodDay = lvlDay || (live ? live.day : drinkingDay());
+    $('segFood').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === (sessOf(foodDay).food ? 'on' : 'off')));
+    $('segFood').dataset.day = foodDay;
+
+    // prev / next between sessions; "now" sits after the newest
+    const idx = lvlDay ? nav.indexOf(lvlDay) : -1;
+    $('lvlPrev').disabled = idx + 1 >= nav.length;
+    $('lvlNext').disabled = !lvlDay;
+    $('lvlTitle').textContent = lvlDay ? niceDay(lvlDay) : 'Now';
+    renderSessions(days, live, now, LM);
+
+    if (lvlDay) return renderPastLevel(lvlDay, LM);
+
+    $('lvlNowLbl').textContent = 'Right now (approx.)';
+    const pts = live && live.pts;
+    const nowF = pts ? Math.min(pts.length - 1, Math.max(0, (now - pts[0].t) / 60e3)) : -1;
+    const nowIdx = Math.floor(nowF);
+    const ended = !pts || now >= pts[pts.length - 1].t;
+    const nowMg = pts && !ended ? pts[nowIdx].mg + (pts[nowIdx + 1].mg - pts[nowIdx].mg) * (nowF - nowIdx) : 0;
+
+    if (!pts || ended || nowMg < 0.5) {
+      $('lvlBody').classList.add('hidden');
+      $('lvlEmpty').classList.remove('hidden');
+      $('lvlEmpty').innerHTML = `<b>🫖</b><div><strong>Nothing in your system</strong></div>
+        <p class="muted">${pts ? `By this estimate your last session cleared around ${esc(fmtTime(pts[pts.length - 1].t))}. You can look back at it under Past sessions.` :
+          'Log a drink for today and this will show your estimated level, when it peaks and when it’s gone.'}</p>`;
+      return;
+    }
+    $('lvlEmpty').classList.add('hidden');
+    $('lvlBody').classList.remove('hidden');
+
+    // the current session: back from now to the last time the level was zero
+    let s0 = nowIdx;
+    while (s0 > 0 && pts[s0 - 1].mg > 0) s0--;
+    const sess = pts.slice(s0);
+    const a = analyse(sess); a.nowMg = nowMg;
+    const { pk, end, fallT } = a;
+    const bHi = a.below(LM.hi), bLo = a.below(LM.lo);
+
+    // headline
+    const [desc, col, solid] = lvlDesc(nowMg, LM);
+    $('lvlNow').textContent = Math.round(nowMg);
+    $('lvlNowSub').textContent = 'mg per 100ml of blood';
+    const tag = $('lvlTag');
+    tag.textContent = desc; tag.style.setProperty('--lc', col); tag.classList.toggle('solid', !!solid);
+
+    // table
+    const past = t => t <= now;
+    const when = t => past(t) ? fmtTime(t) : `${fmtTime(t)}<small>${inHours(t - now)}</small>`;
+    const rows = [
+      [past(pk.t) ? 'Peaked' : 'Peak expected', `${Math.round(pk.mg)} mg<small>at ${esc(fmtTime(pk.t))}</small>`],
+      [past(fallT) ? 'Falling since' : 'Starts to fall', when(fallT)],
+      [LM.hiRow, bHi === null ? 'Never over' : (past(bHi) ? 'Since ' : '') + when(bHi)],
+      [LM.loRow, bLo === null ? 'Never over' : (past(bLo) ? 'Since ' : '') + when(bLo)],
+      ['Back to zero', when(end.t)],
+    ];
+    $('lvlTable').innerHTML = rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('');
+    drawChart(sess, a, LM, now);
+  }
+
+  function renderPastLevel(day, LM) {
+    const pts = dayCurve(day);
+    $('lvlEmpty').classList.add('hidden');
+    $('lvlBody').classList.remove('hidden');
+    const a = analyse(pts), { pk, end } = a;
+    const ents = liveEntries().filter(e => e.day === day);
+    const units = ents.reduce((s, e) => s + e.units, 0);
+    const [desc, col, solid] = lvlDesc(pk.mg, LM);
+    $('lvlNowLbl').textContent = 'Peak (approx.)';
+    $('lvlNow').textContent = Math.round(pk.mg);
+    $('lvlNowSub').textContent = `mg per 100ml at ${fmtAt(pk.t, day)}`;
+    const tag = $('lvlTag');
+    tag.textContent = desc; tag.style.setProperty('--lc', col); tag.classList.toggle('solid', !!solid);
+    const overRow = lim => {
+      const o = a.over(lim);
+      return o === null ? 'Never over' : `${fmtAt(o.from, day)} – ${fmtAt(o.to, day)}<small>${fmtDur(o.total)} over</small>`;
+    };
+    const b = bodyForDay(day), saved = !!sessOf(day).body;
+    const rows = [
+      ['Drinks', `${ents.length} · ${fmtU(units)} units<small>first at ${fmtAt(Math.min(...ents.map(e => e.ts)), day)}</small>`],
+      ['Peak', `${Math.round(pk.mg)} mg<small>at ${fmtAt(pk.t, day)}</small>`],
+      [`Over ${LM.hi}`, overRow(LM.hi)],
+      [`Over ${LM.lo}`, overRow(LM.lo)],
+      ['Back to zero', fmtAt(end.t, day)],
+      ['Worked out for', `${b.sex === 'f' ? 'Female' : 'Male'}, ${Math.round(b.kg)} kg<small>${sessOf(day).food ? 'with food' : 'no food'}${saved ? '' : ' · using your current details'}</small>`],
+    ];
+    $('lvlTable').innerHTML = rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('');
+    drawChart(pts, a, LM, null);
+  }
+
+  // the list of past sessions, newest first
+  function renderSessions(days, live, now, LM) {
+    const liveOn = inProgress(live, now);
+    const shown = lvlShowAll ? days : days.slice(0, 10);
+    $('sessCard').classList.toggle('hidden', !days.length);
+    $('sessList').innerHTML = shown.map(day => {
+      const pts = dayCurve(day), a = analyse(pts);
+      const units = liveEntries().filter(e => e.day === day).reduce((s, e) => s + e.units, 0);
+      const o = a.over(LM.hi), inProg = liveOn && day === live.day;
+      const col = o ? 'var(--bad)' : a.pk.mg >= LM.lo ? 'var(--warn)' : 'var(--good)';
+      return `<li data-sess="${day}" class="${day === lvlDay ? 'on' : ''}">
+        <i class="dot" style="background:${col}"></i>
+        <div class="t"><div>${esc(niceDay(day))}${inProg ? ' · <span class="muted">in progress</span>' : ''}${sessOf(day).food ? ' 🍽️' : ''}</div>
+          <div class="muted">${fmtU(units)} units · peak ${Math.round(a.pk.mg)} mg${o ? ` · ${fmtDur(o.total)} over ${LM.hi}` : ''}</div></div>
+        <span class="chev">›</span></li>`;
+    }).join('');
+    $('sessMore').classList.toggle('hidden', days.length <= 10);
+    $('sessMore').textContent = lvlShowAll ? 'Show fewer' : `Show all ${days.length}`;
   }
 
   // ---- about you (weight & sex for the estimate) ----
@@ -1061,6 +1215,18 @@
       : 'Not set yet – the estimate is assuming an average man (80 kg / 12 st 8 lb, 175 cm / 5′9″, age 40). Add yours for a better guess.';
   }
   let bodySex = null, bodyUnit = null;
+  $('segFood').onclick = e => {
+    const b = e.target.closest('[data-v]'); if (!b) return;
+    setSess($('segFood').dataset.day, { food: b.dataset.v === 'on' }); save(); renderLevel();
+  };
+  $('lvlPrev').onclick = () => { const d = navDays(Date.now()), i = lvlDay ? d.indexOf(lvlDay) : -1; if (d[i + 1]) { lvlDay = d[i + 1]; renderLevel(); } };
+  $('lvlNext').onclick = () => { const d = navDays(Date.now()), i = d.indexOf(lvlDay); lvlDay = i > 0 ? d[i - 1] : null; renderLevel(); };
+  $('sessList').onclick = e => {
+    const li = e.target.closest('[data-sess]'); if (!li) return;
+    lvlDay = navDays(Date.now()).includes(li.dataset.sess) ? li.dataset.sess : null;   // the one still going shows live
+    renderLevel(); window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+  $('sessMore').onclick = () => { lvlShowAll = !lvlShowAll; renderLevel(); };
   $('segLimits').onclick = e => { const b = e.target.closest('[data-v]'); if (b) { state.limits = b.dataset.v; save(); renderLevel(); } };
   $('segSex').onclick = e => { const b = e.target.closest('[data-v]'); if (b) { bodySex = b.dataset.v; renderBody(); } };
   $('segWUnit').onclick = e => { const b = e.target.closest('[data-v]'); if (b) { bodyUnit = b.dataset.v; renderBody(); } };
@@ -1078,6 +1244,8 @@
     state.body = { kg: Math.round(kg * 10) / 10, sex: bodySex || bodyOf().sex, unit };
     if (hRaw.trim()) state.body.cm = Math.round(cm);
     if ($('fAge').value.trim()) state.body.age = age;
+    const live = liveCurve(Date.now());              // tonight's session uses the new details too
+    if (live && sessOf(live.day).body) setSess(live.day, { body: bodySnap() });
     bodySex = bodyUnit = null;
     save(); renderBody(); renderLevel(); toast('Saved');
   };
@@ -1218,6 +1386,7 @@
       state.log.push(e); added.push(e.id);
     }
     if (day < state.startDay) state.startDay = day;
+    if (day === today && !sessOf(day).body) setSess(day, { body: bodySnap() });   // remember who it was worked out for
     state.lastDrinkId = id;
     save();
     viewedDay = day === today ? null : day;
