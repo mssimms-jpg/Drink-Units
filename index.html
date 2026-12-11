@@ -155,6 +155,9 @@
   .lvl-table td small { display: block; font-weight: 500; color: var(--muted); font-size: 11.5px; }
   .lvl-empty { text-align: center; padding: 18px 8px 8px; }
   .lvl-empty b { display: block; font-size: 40px; line-height: 1; margin-bottom: 8px; }
+  .seg.who { grid-auto-flow: row; grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); }
+  .seg.who button { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .seg.who button.add { color: var(--accent-deep); }
   .sess-list li { cursor: pointer; }
   .sess-list li.on .t div:first-child { color: var(--accent-deep); }
   .sess-list .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
@@ -318,7 +321,8 @@
 <section id="tab-level" class="hidden">
   <div class="card">
     <h2>Blood alcohol · rough guide</h2>
-    <div class="week-nav">
+    <div class="seg who" id="segWho" style="margin-bottom:10px"></div>
+    <div class="week-nav" id="lvlNav">
       <button class="small" id="lvlPrev" aria-label="Earlier session">‹ Earlier</button>
       <b id="lvlTitle">Now</b>
       <button class="small" id="lvlNext" aria-label="Later session">Later ›</button>
@@ -347,13 +351,48 @@
     </div>
   </div>
 
+  <div class="card hidden" id="buddyCard">
+    <div id="buddyMain">
+      <h2 id="buddyTitle">Buddy’s drinks</h2>
+      <select id="buddySelect" aria-label="Drink"></select>
+      <div class="row" style="margin-top:8px">
+        <button class="primary grow" id="buddyAdd">+ Add</button>
+        <button class="grow" id="buddyAgain">+ Same again</button>
+      </div>
+      <ul class="list" id="buddyList" style="margin-top:8px"></ul>
+      <p class="muted" id="buddyNote"></p>
+      <div class="row" style="margin-top:8px">
+        <button class="small grow" id="buddyEdit">Edit details</button>
+        <button class="small danger grow" id="buddyRemove">Remove</button>
+      </div>
+    </div>
+    <div id="buddyForm" class="hidden">
+      <h2 id="buddyFormTitle">Add a drinking buddy</h2>
+      <p class="muted" style="margin-top:0">Just for tonight: their drinks aren’t added to your totals or backups, and they’re cleared 24 hours after their last drink (or when you remove them).</p>
+      <label for="bName">Name</label>
+      <input id="bName" type="text" maxlength="20" placeholder="e.g. Dave" autocomplete="off">
+      <label>Sex</label>
+      <div class="seg" id="bSex"><button data-v="m">Male</button><button data-v="f">Female</button></div>
+      <label>Weight <span class="muted" style="font-weight:400">(a rough guess is fine)</span></label>
+      <div class="grid2" id="bWSt">
+        <div><label for="bSt" style="margin-top:0">Stone</label><input id="bSt" type="number" inputmode="numeric" min="4" max="40" placeholder="12"></div>
+        <div><label for="bLb" style="margin-top:0">lb</label><input id="bLb" type="number" inputmode="numeric" min="0" max="13" placeholder="8"></div>
+      </div>
+      <div id="bWKg" class="hidden"><input id="bKg" type="number" inputmode="decimal" min="30" max="250" placeholder="80" aria-label="Kilograms"></div>
+      <div class="row" style="margin-top:12px">
+        <button class="primary grow" id="bSave">Save</button>
+        <button class="grow" id="bCancel">Cancel</button>
+      </div>
+    </div>
+  </div>
+
   <div class="card hidden" id="sessCard">
     <h2>Past sessions</h2>
     <ul class="list sess-list" id="sessList"></ul>
     <button class="small hidden" id="sessMore" style="margin-top:8px;width:100%"></button>
   </div>
 
-  <div class="card">
+  <div class="card" id="bodyCard">
     <h2>About you</h2>
     <p class="muted" style="margin-top:0" id="bodyNote">Your weight and sex make a big difference to how much each drink raises the level.</p>
     <label style="margin-top:0">Sex</label>
@@ -387,7 +426,7 @@
   </div>
 
   <div class="card">
-    <p class="lvl-warn">⚠️ <b>A rough guide only – never use it to decide whether you're fit to drive.</b> It assumes you start each drink when you log it and finish it in about 30 minutes for a pint (a bit less for cans and bottles), 20–40 minutes for a glass of wine, an hour for a half bottle and two hours for a bottle – or sooner, if you log your next drink first. It then uses a standard method (Widmark's, with your body water worked out from your sex, weight, height and age using the Watson formula), average absorption, and an average body clearing about 15mg/100ml an hour – roughly a unit an hour. “Meal” means a proper meal before or while drinking: alcohol is then absorbed more slowly and some is broken down before it reaches the blood, so the peak is typically a quarter to a third lower and a little later. “Snack” (crisps, nuts, a sandwich) counts for about half of that. Past sessions are redrawn from the drinks you logged, with the details and food setting saved for that night. Food, health, medication, tiredness and plain individual differences can change the real figure a lot, and you can be impaired well under the limit, or still over it the next morning.</p>
+    <p class="lvl-warn">⚠️ <b>A rough guide only – never use it to decide whether you're fit to drive.</b> It assumes you start each drink when you log it and finish it in about 30 minutes for a pint (a bit less for cans and bottles), 20–40 minutes for a glass of wine, an hour for a half bottle and two hours for a bottle – or sooner, if you log your next drink first. It then uses a standard method (Widmark's, with your body water worked out from your sex, weight, height and age using the Watson formula), average absorption, and an average body clearing about 15mg/100ml an hour – roughly a unit an hour. “Meal” means a proper meal before or while drinking: alcohol is then absorbed more slowly and some is broken down before it reaches the blood, so the peak is typically a quarter to a third lower and a little later. “Snack” (crisps, nuts, a sandwich) counts for about half of that. A buddy’s figures use their sex and weight with an average height and age, so they’re rougher still. Past sessions are redrawn from the drinks you logged, with the details and food setting saved for that night. Food, health, medication, tiredness and plain individual differences can change the real figure a lot, and you can be impaired well under the limit, or still over it the next morning.</p>
   </div>
 </section>
 
@@ -919,11 +958,11 @@
   const bodyForDay = day => sessOf(day).body || bodySnap();
   const liveEntries = () => state.log.filter(e => e.units > 0 && loggedLive(e));
 
-  // the curve for a set of live-logged drinks; day = whose saved body details to use
-  function bacCurve(raw, day) {
+  // the curve for a set of live-logged drinks; day = whose saved body details to use (or a buddy's own)
+  function bacCurve(raw, day, buddy) {
     raw = raw.slice().sort((a, b) => a.ts - b.ts);
     if (!raw.length) return null;
-    const perG = mgPerGram(bodyForDay(day));         // mg/100ml for each gram in the blood
+    const perG = mgPerGram(buddy ? buddyBody(buddy) : bodyForDay(day));   // mg/100ml for each gram in the blood
     const step = 60e3;
     const drinks = [];
     for (const e of raw) {
@@ -934,7 +973,7 @@
         if (d.start >= start) { d.start = start - 60e3; d.end = start; }
         else if (d.end > start) d.end = Math.max(start, d.start + 60e3);
       });
-      const fd = FOOD[foodOf(e.day)];
+      const fd = FOOD[buddy ? buddy.food || 'off' : foodOf(e.day)];
       drinks.push({ ts: e.ts, start, end: start + dur, g: e.units * BAC.gPerUnit * fd.f,
         absorb: 1 - Math.exp(-fd.ka / 60), gut: 0 });       // absorb = share of this drink's stomach content per minute
     }
@@ -963,6 +1002,27 @@
     const day = raw.reduce((a, e) => e.ts > a.ts ? e : a).day;
     return { pts: bacCurve(raw, day), day };
   }
+  // ---- drinking buddies: kept on this phone for the night only, away from your own log and backups ----
+  const BUDDY_KEY = 'unitTracker.buddies', BUDDY_TTL = 864e5;   // cleared 24h after the last change
+  let buddies = [];
+  function loadBuddies() {
+    try {
+      const b = JSON.parse(localStorage.getItem(BUDDY_KEY));
+      if (b && Array.isArray(b.list) && Date.now() - b.touched < BUDDY_TTL) { buddies = b.list; return; }
+    } catch {}
+    buddies = []; localStorage.removeItem(BUDDY_KEY);
+  }
+  function saveBuddies() {
+    if (buddies.length) localStorage.setItem(BUDDY_KEY, JSON.stringify({ touched: Date.now(), list: buddies }));
+    else localStorage.removeItem(BUDDY_KEY);
+  }
+  const buddyBody = b => ({ kg: b.kg, sex: b.sex, cm: DEFAULT_BODY.cm[b.sex], age: DEFAULT_BODY.age });
+  const buddyById = id => buddies.find(b => b.id === id);
+  const buddyCurve = (b, now) => {
+    const raw = b.log.filter(e => e.ts > now - 864e5 && e.ts <= now + 6e4);
+    return raw.length ? { pts: bacCurve(raw, null, b), day: null } : null;
+  };
+
   // days with drinks logged live, newest first
   const sessionDays = () => [...new Set(liveEntries().map(e => e.day))].sort().reverse();
   const dayCurve = day => bacCurve(liveEntries().filter(e => e.day === day), day);
@@ -1076,6 +1136,19 @@
     $('segLimits').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === (state.limits || 'uk')));
     $('legHi').textContent = LM.hiLeg; $('legLo').textContent = LM.loLeg;
     const now = Date.now();
+    loadBuddies();
+    const buddy = buddyById(lvlWho);
+    if (!buddy) lvlWho = 'me';
+    renderWho();
+    renderBuddyCard(buddy);
+    $('lvlNav').classList.toggle('hidden', !!buddy);
+    $('bodyCard').classList.toggle('hidden', !!buddy);
+    if (buddy) {
+      lvlDay = null;
+      $('sessCard').classList.add('hidden');
+      $('segFood').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === (buddy.food || 'off')));
+      return renderLive(buddyCurve(buddy, now), now, LM, buddy);
+    }
     const live = liveCurve(now);
     const days = sessionDays(), nav = navDays(now);
     if (lvlDay && !nav.includes(lvlDay)) lvlDay = null;
@@ -1093,8 +1166,12 @@
     renderSessions(days, live, now, LM);
 
     if (lvlDay) return renderPastLevel(lvlDay, LM);
+    renderLive(live, now, LM, null);
+  }
 
-    $('lvlNowLbl').textContent = 'Right now (approx.)';
+  // the live view, for you or a buddy
+  function renderLive(live, now, LM, buddy) {
+    $('lvlNowLbl').textContent = buddy ? `${buddy.name} right now (approx.)` : 'Right now (approx.)';
     const pts = live && live.pts;
     const nowF = pts ? Math.min(pts.length - 1, Math.max(0, (now - pts[0].t) / 60e3)) : -1;
     const nowIdx = Math.floor(nowF);
@@ -1104,7 +1181,11 @@
     if (!pts || ended || nowMg < 0.5) {
       $('lvlBody').classList.add('hidden');
       $('lvlEmpty').classList.remove('hidden');
-      $('lvlEmpty').innerHTML = `<b>🫖</b><div><strong>Nothing in your system</strong></div>
+      $('lvlEmpty').innerHTML = buddy
+        ? `<b>🍻</b><div><strong>Nothing in ${esc(buddy.name)}’s system</strong></div>
+          <p class="muted">${pts ? `By this estimate it cleared around ${esc(fmtTime(pts[pts.length - 1].t))}.` :
+            `Log ${esc(buddy.name)}’s drinks below as they get them and this will show their level.`}</p>`
+        : `<b>🫖</b><div><strong>Nothing in your system</strong></div>
         <p class="muted">${pts ? `By this estimate your last session cleared around ${esc(fmtTime(pts[pts.length - 1].t))}. You can look back at it under Past sessions.` :
           'Log a drink for today and this will show your estimated level, when it peaks and when it’s gone.'}</p>`;
       return;
@@ -1140,6 +1221,52 @@
     $('lvlTable').innerHTML = rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('');
     drawChart(sess, a, LM, now);
   }
+
+  let lvlWho = 'me', buddyFormFor = null;   // buddyFormFor: null (closed), 'new', or a buddy id being edited
+  function renderWho() {
+    $('segWho').innerHTML = `<button data-who="me" class="${lvlWho === 'me' ? 'on' : ''}">Me</button>` +
+      buddies.map(b => `<button data-who="${b.id}" class="${lvlWho === b.id ? 'on' : ''}">${esc(b.name)}</button>`).join('') +
+      (buddies.length < 5 ? `<button data-who="add" class="add">+ Buddy</button>` : '');
+  }
+  function renderBuddyCard(buddy) {
+    const form = !!buddyFormFor;
+    $('buddyCard').classList.toggle('hidden', !buddy && !form);
+    $('buddyMain').classList.toggle('hidden', form || !buddy);
+    $('buddyForm').classList.toggle('hidden', !form);
+    if (form || !buddy) return;
+    $('buddyTitle').textContent = `${buddy.name}’s drinks`;
+    const sel = $('buddySelect'), keep = sel.value || buddy.lastDrinkId || state.lastDrinkId;
+    sel.innerHTML = $('drinkSelect').innerHTML;      // the same list as yours
+    if (keep && state.drinks.some(d => d.id === keep)) sel.value = keep;
+    const last = state.drinks.find(d => d.id === buddy.lastDrinkId);
+    $('buddyAgain').disabled = !last;
+    $('buddyAgain').textContent = last ? `+ Another ${chipLabel(last)}` : '+ Same again';
+    const items = buddy.log.slice().sort((a, b) => b.ts - a.ts);
+    $('buddyList').innerHTML = items.map(e => `
+      <li><div class="t"><div>${esc(e.label)}</div>
+        <div class="muted">${new Date(e.ts).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })} · ${fmtU(e.units)} units</div></div>
+        <button class="small danger" data-bdel="${e.id}" aria-label="Delete">✕</button></li>`).join('');
+    const units = buddy.log.reduce((s, e) => s + e.units, 0);
+    const lb = Math.round(buddy.kg / 0.45359237);
+    $('buddyNote').textContent = `${buddy.log.length ? `${buddy.log.length} drink${buddy.log.length > 1 ? 's' : ''} · ${fmtU(units)} units. ` : ''}` +
+      `Worked out for ${buddy.sex === 'f' ? 'a woman' : 'a man'} of ${Math.round(buddy.kg)} kg (${Math.floor(lb / 14)} st ${lb % 14} lb).`;
+    $('buddyRemove').textContent = `Remove ${buddy.name}`;
+  }
+  function openBuddyForm(id) {
+    const b = id === 'new' ? null : buddyById(id);
+    buddyFormFor = id; bFormSex = b ? b.sex : 'm';
+    $('buddyFormTitle').textContent = b ? `Edit ${b.name}` : 'Add a drinking buddy';
+    $('bName').value = b ? b.name : '';
+    const kg = b ? b.kg : null, lb = kg ? Math.round(kg / 0.45359237) : null;
+    $('bSt').value = lb ? Math.floor(lb / 14) : ''; $('bLb').value = lb ? lb % 14 : ''; $('bKg').value = kg ? Math.round(kg) : '';
+    const kgUnit = bodyOf().unit === 'kg';
+    $('bWSt').classList.toggle('hidden', kgUnit); $('bWKg').classList.toggle('hidden', !kgUnit);
+    $('bSex').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.v === bFormSex));
+    renderLevel();
+    $('buddyCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (!b) setTimeout(() => $('bName').focus(), 300);
+  }
+  let bFormSex = 'm';
 
   function renderPastLevel(day, LM) {
     const pts = dayCurve(day);
@@ -1222,8 +1349,60 @@
       : 'Not set yet – the estimate is assuming an average man (80 kg / 12 st 8 lb, 175 cm / 5′9″, age 40). Add yours for a better guess.';
   }
   let bodySex = null, bodyUnit = null;
+  $('segWho').onclick = e => {
+    const b = e.target.closest('[data-who]'); if (!b) return;
+    if (b.dataset.who === 'add') return openBuddyForm('new');
+    lvlWho = b.dataset.who; buddyFormFor = null; renderLevel();
+  };
+  $('bSex').onclick = e => {
+    const b = e.target.closest('[data-v]'); if (!b) return;
+    bFormSex = b.dataset.v; $('bSex').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+  };
+  $('bCancel').onclick = () => { buddyFormFor = null; renderLevel(); };
+  $('bSave').onclick = () => {
+    const name = $('bName').value.trim();
+    if (!name) { alert('Please give your buddy a name.'); return; }
+    const kgUnit = bodyOf().unit === 'kg';
+    const kg = kgUnit ? parseFloat($('bKg').value)
+      : ((parseFloat($('bSt').value) || 0) * 14 + (parseFloat($('bLb').value) || 0)) * 0.45359237;
+    if (!(kg >= 30 && kg <= 250)) { alert('Please enter a weight between 30 and 250 kg (about 5 to 39 stone) – a guess is fine.'); return; }
+    loadBuddies();
+    let b = buddyById(buddyFormFor);
+    if (b) Object.assign(b, { name, sex: bFormSex, kg: Math.round(kg * 10) / 10 });
+    else { b = { id: uid(), name, sex: bFormSex, kg: Math.round(kg * 10) / 10, food: 'off', log: [] }; buddies.push(b); }
+    saveBuddies();
+    lvlWho = b.id; buddyFormFor = null; renderLevel();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+  const buddyLog = id => {
+    loadBuddies();
+    const b = buddyById(lvlWho), d = state.drinks.find(x => x.id === id);
+    if (!b || !d) return;
+    const e = { id: uid(), label: drinkLabel(d), ml: d.ml, abv: d.abv, units: unitsOf(d.ml, d.abv), ts: Date.now() };
+    b.log.push(e); b.lastDrinkId = d.id; saveBuddies(); renderLevel();
+    toast(`Added ${d.name} for ${b.name}`, () => { loadBuddies(); const bb = buddyById(b.id); if (bb) { bb.log = bb.log.filter(x => x.id !== e.id); saveBuddies(); } renderLevel(); });
+    if (navigator.vibrate) navigator.vibrate(30);
+  };
+  $('buddyAdd').onclick = () => buddyLog($('buddySelect').value);
+  $('buddyAgain').onclick = () => { const b = buddyById(lvlWho); if (b) buddyLog(b.lastDrinkId); };
+  $('buddyList').onclick = e => {
+    const x = e.target.closest('[data-bdel]'); if (!x) return;
+    loadBuddies(); const b = buddyById(lvlWho); if (!b) return;
+    const removed = b.log.find(l => l.id === x.dataset.bdel);
+    b.log = b.log.filter(l => l !== removed); saveBuddies(); renderLevel();
+    toast('Drink removed', () => { loadBuddies(); const bb = buddyById(b.id); if (bb) { bb.log.push(removed); saveBuddies(); } renderLevel(); });
+  };
+  $('buddyEdit').onclick = () => openBuddyForm(lvlWho);
+  $('buddyRemove').onclick = () => {
+    loadBuddies(); const b = buddyById(lvlWho); if (!b) return;
+    if (!confirm(`Remove ${b.name} and their drinks? This can’t be undone.`)) return;
+    buddies = buddies.filter(x => x !== b); saveBuddies();
+    lvlWho = 'me'; renderLevel(); toast(`${b.name} removed`);
+  };
   $('segFood').onclick = e => {
     const b = e.target.closest('[data-v]'); if (!b) return;
+    const buddy = buddyById(lvlWho);
+    if (buddy) { loadBuddies(); const bb = buddyById(lvlWho); if (bb) { bb.food = b.dataset.v; saveBuddies(); } return renderLevel(); }
     setSess($('segFood').dataset.day, { food: b.dataset.v === 'off' ? false : b.dataset.v }); save(); renderLevel();
   };
   $('lvlPrev').onclick = () => { const d = navDays(Date.now()), i = lvlDay ? d.indexOf(lvlDay) : -1; if (d[i + 1]) { lvlDay = d[i + 1]; renderLevel(); } };
