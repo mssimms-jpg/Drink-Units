@@ -328,8 +328,9 @@
       <button data-v="es">🇪🇸 Spain limits</button>
     </div>
     <div class="seg" id="segFood" style="margin-bottom:12px">
-      <button data-v="off">Empty stomach</button>
-      <button data-v="on">🍽️ With food</button>
+      <button data-v="off">No food</button>
+      <button data-v="snack">🥨 Snack</button>
+      <button data-v="meal">🍽️ Meal</button>
     </div>
     <div id="lvlEmpty" class="lvl-empty hidden"></div>
     <div id="lvlBody">
@@ -386,7 +387,7 @@
   </div>
 
   <div class="card">
-    <p class="lvl-warn">⚠️ <b>A rough guide only – never use it to decide whether you're fit to drive.</b> It assumes you start each drink when you log it and finish it in about 30 minutes for a pint (a bit less for cans and bottles), 20–40 minutes for a glass of wine, an hour for a half bottle and two hours for a bottle – or sooner, if you log your next drink first. It then uses a standard method (Widmark's, with your body water worked out from your sex, weight, height and age using the Watson formula), average absorption, and an average body clearing about 15mg/100ml an hour – roughly a unit an hour. “With food” assumes a proper meal before or while drinking: alcohol is then absorbed more slowly and some is broken down before it reaches the blood, so the peak is lower and later. Past sessions are redrawn from the drinks you logged, with the details and food setting saved for that night. Food, health, medication, tiredness and plain individual differences can change the real figure a lot, and you can be impaired well under the limit, or still over it the next morning.</p>
+    <p class="lvl-warn">⚠️ <b>A rough guide only – never use it to decide whether you're fit to drive.</b> It assumes you start each drink when you log it and finish it in about 30 minutes for a pint (a bit less for cans and bottles), 20–40 minutes for a glass of wine, an hour for a half bottle and two hours for a bottle – or sooner, if you log your next drink first. It then uses a standard method (Widmark's, with your body water worked out from your sex, weight, height and age using the Watson formula), average absorption, and an average body clearing about 15mg/100ml an hour – roughly a unit an hour. “Meal” means a proper meal before or while drinking: alcohol is then absorbed more slowly and some is broken down before it reaches the blood, so the peak is typically a quarter to a third lower and a little later. “Snack” (crisps, nuts, a sandwich) counts for about half of that. Past sessions are redrawn from the drinks you logged, with the details and food setting saved for that night. Food, health, medication, tiredness and plain individual differences can change the real figure a lot, and you can be impaired well under the limit, or still over it the next morning.</p>
   </div>
 </section>
 
@@ -904,8 +905,14 @@
   // ---- sessions: one per drinking day. The drinks (with their times) are already in the log, so a past
   // session's graph is redrawn exactly from them, using the body details and food setting saved for that day.
   // Food slows absorption, and some alcohol is broken down in the stomach and liver before it reaches the blood:
-  // with a meal the peak is typically a quarter to a third lower and comes later.
-  const FOOD = { off: { ka: BAC.ka, f: 1 }, on: { ka: 2, f: 0.85 } };   // ka per hour; f = share reaching the blood
+  // with a meal the peak is typically a quarter to a third lower and comes later; a snack gives about half that.
+  // (Food also speeds up clearance a little, which is left out so the times stay on the cautious side.)
+  const FOOD = {                                    // ka per hour; f = share reaching the blood
+    off:   { ka: BAC.ka, f: 1,    label: 'empty stomach' },
+    snack: { ka: 2.5,    f: 0.93, label: 'with a snack', icon: '🥨' },
+    meal:  { ka: 2,      f: 0.85, label: 'with a proper meal', icon: '🍽️' },
+  };
+  const foodOf = day => { const f = sessOf(day).food; return f === true || f === 'meal' ? 'meal' : f === 'snack' ? 'snack' : 'off'; };
   const sessOf = day => (state.sessions || {})[day] || {};
   const setSess = (day, patch) => { state.sessions = state.sessions || {}; state.sessions[day] = { ...sessOf(day), ...patch }; };
   const bodySnap = () => { const b = bodyOf(); return { kg: b.kg, sex: b.sex, cm: b.cm, age: b.age }; };
@@ -927,7 +934,7 @@
         if (d.start >= start) { d.start = start - 60e3; d.end = start; }
         else if (d.end > start) d.end = Math.max(start, d.start + 60e3);
       });
-      const fd = FOOD[sessOf(e.day).food ? 'on' : 'off'];
+      const fd = FOOD[foodOf(e.day)];
       drinks.push({ ts: e.ts, start, end: start + dur, g: e.units * BAC.gPerUnit * fd.f,
         absorb: 1 - Math.exp(-fd.ka / 60), gut: 0 });       // absorb = share of this drink's stomach content per minute
     }
@@ -1075,7 +1082,7 @@
 
     // which session the food switch is for: the one on screen (or tonight's)
     const foodDay = lvlDay || (live ? live.day : drinkingDay());
-    $('segFood').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === (sessOf(foodDay).food ? 'on' : 'off')));
+    $('segFood').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === foodOf(foodDay)));
     $('segFood').dataset.day = foodDay;
 
     // prev / next between sessions; "now" sits after the newest
@@ -1158,7 +1165,7 @@
       [`Over ${LM.hi}`, overRow(LM.hi)],
       [`Over ${LM.lo}`, overRow(LM.lo)],
       ['Back to zero', fmtAt(end.t, day)],
-      ['Worked out for', `${b.sex === 'f' ? 'Female' : 'Male'}, ${Math.round(b.kg)} kg<small>${sessOf(day).food ? 'with food' : 'no food'}${saved ? '' : ' · using your current details'}</small>`],
+      ['Worked out for', `${b.sex === 'f' ? 'Female' : 'Male'}, ${Math.round(b.kg)} kg<small>${FOOD[foodOf(day)].label}${saved ? '' : ' · using your current details'}</small>`],
     ];
     $('lvlTable').innerHTML = rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('');
     drawChart(pts, a, LM, null);
@@ -1176,7 +1183,7 @@
       const col = o ? 'var(--bad)' : a.pk.mg >= LM.lo ? 'var(--warn)' : 'var(--good)';
       return `<li data-sess="${day}" class="${day === lvlDay ? 'on' : ''}">
         <i class="dot" style="background:${col}"></i>
-        <div class="t"><div>${esc(niceDay(day))}${inProg ? ' · <span class="muted">in progress</span>' : ''}${sessOf(day).food ? ' 🍽️' : ''}</div>
+        <div class="t"><div>${esc(niceDay(day))}${inProg ? ' · <span class="muted">in progress</span>' : ''}${FOOD[foodOf(day)].icon ? ' ' + FOOD[foodOf(day)].icon : ''}</div>
           <div class="muted">${fmtU(units)} units · peak ${Math.round(a.pk.mg)} mg${o ? ` · ${fmtDur(o.total)} over ${LM.hi}` : ''}</div></div>
         <span class="chev">›</span></li>`;
     }).join('');
@@ -1217,7 +1224,7 @@
   let bodySex = null, bodyUnit = null;
   $('segFood').onclick = e => {
     const b = e.target.closest('[data-v]'); if (!b) return;
-    setSess($('segFood').dataset.day, { food: b.dataset.v === 'on' }); save(); renderLevel();
+    setSess($('segFood').dataset.day, { food: b.dataset.v === 'off' ? false : b.dataset.v }); save(); renderLevel();
   };
   $('lvlPrev').onclick = () => { const d = navDays(Date.now()), i = lvlDay ? d.indexOf(lvlDay) : -1; if (d[i + 1]) { lvlDay = d[i + 1]; renderLevel(); } };
   $('lvlNext').onclick = () => { const d = navDays(Date.now()), i = d.indexOf(lvlDay); lvlDay = i > 0 ? d[i - 1] : null; renderLevel(); };
